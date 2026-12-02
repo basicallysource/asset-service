@@ -64,6 +64,9 @@ type Config struct {
 	// the real client address. Empty means trust none, which is the only safe
 	// default: any caller can send a header.
 	ClientIPHeader string
+	// IdentityURL is the identity service a browser's grant ticket is checked
+	// with, by its origin. Empty means no asset is read with a ticket.
+	IdentityURL string
 
 	S3Endpoint  string
 	S3Region    string
@@ -98,6 +101,7 @@ func Load() (Config, error) {
 	cfg.GitHubClientID = optional("GITHUB_CLIENT_ID", "")
 	cfg.AdminLogins = list("ADMIN_GITHUB_LOGINS")
 	cfg.ClientIPHeader = optional("CLIENT_IP_HEADER", "")
+	cfg.IdentityURL = strings.TrimRight(optional("IDENTITY_URL", ""), "/")
 	cfg.Renditions = boolean("RENDITIONS", true, &problems)
 	cfg.RenditionWidths = widths("RENDITION_WIDTHS", imaging.DefaultWidths, &problems)
 	cfg.RenditionQuality = number("RENDITION_QUALITY", imaging.DefaultQuality, 1, 100, &problems)

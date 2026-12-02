@@ -28,6 +28,7 @@ const (
 	CodeUnsupported  = "unsupported_type"
 	CodeRateLimited  = "rate_limited"
 	CodeInternal     = "internal"
+	CodeUnavailable  = "unavailable"
 )
 
 // JSON writes v as the response body.

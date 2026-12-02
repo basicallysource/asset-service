@@ -237,7 +237,13 @@ func (s *Server) metadata(w http.ResponseWriter, r *http.Request) {
 // deliver sends a reader to the bytes rather than carrying them: the service
 // never proxies content, so one download is one transfer out of storage.
 func (s *Server) deliver(w http.ResponseWriter, r *http.Request) {
-	asset, ok := s.readable(w, r)
+	// A browser sent by a resource's service carries a ticket instead of a
+	// credential (resources.go).
+	read := s.readable
+	if r.URL.Query().Has("grant") {
+		read = s.granted
+	}
+	asset, ok := read(w, r)
 	if !ok {
 		return
 	}

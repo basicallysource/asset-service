@@ -18,6 +18,7 @@ import (
 	"github.com/basicallysource/asset-service/internal/auth"
 	"github.com/basicallysource/asset-service/internal/catalog"
 	"github.com/basicallysource/asset-service/internal/config"
+	"github.com/basicallysource/asset-service/internal/grants"
 	"github.com/basicallysource/asset-service/internal/derive"
 	"github.com/basicallysource/asset-service/internal/identity"
 	"github.com/basicallysource/asset-service/internal/imaging"
@@ -225,6 +226,9 @@ func serve() error {
 
 		RenditionAttempts: cfg.RenditionAttempts,
 		NoSlicing:         !cfg.Slicing,
+	}
+	if cfg.IdentityURL != "" {
+		server.Grants = &grants.Identity{URL: cfg.IdentityURL}
 	}
 
 	httpServer := &http.Server{

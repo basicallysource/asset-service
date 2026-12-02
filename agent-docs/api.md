@@ -10,7 +10,7 @@ Failures share one shape:
 ```
 
 `code` is stable and meant to be branched on: `bad_request`, `unauthorized`,
-`forbidden`, `not_found`, `conflict`, `too_large`, `internal`.
+`forbidden`, `not_found`, `conflict`, `too_large`, `internal`, `unavailable`.
 
 Every response carries `X-Request-Id`. Send your own and it is reused, so one
 id can follow a request across services.
@@ -309,3 +309,27 @@ The storage half of `readyz` is checked at most once every few seconds and the
 answer is shared. The route is unauthenticated, because a monitor is the point
 of it, and without that window a flood of cheap requests here would become a
 flood of expensive ones against the object store.
+
+## PUT /v1/resources/{resource}/assets
+
+Binds assets to a resource of an identity service, so a browser that resource
+was granted to may read them with a ticket (below). Needs a credential that may
+`write` every listed asset's namespace; an asset it may not write, or that does
+not exist, is `404`. Body: `{"assets": ["docs/package-3f7a91c2b04e.zip", ...]}`,
+at most 1000. The list replaces the resource's bindings in the namespaces the
+caller may write; bindings in other namespaces stay. Answers
+`{"resource": "...", "assets": [...]}`. `GET` on the same path lists the
+resource's assets the caller may read.
+
+A resource is 1 to 128 letters, digits, dots, colons, underscores or hyphens,
+named by the service that owns it.
+
+## GET /a/{key}?grant={ticket}
+
+Delivery for a browser another service sent, with a ticket that service got
+from the identity service (`ASSET_IDENTITY_URL`) for one browser's grant. The
+asset is delivered, as for a reader, when the identity service says the ticket
+holds a resource the asset is bound to and the ticket names this asset or no
+asset. Every other answer is `404`, like a missing asset; `503` when the
+identity service cannot be asked. A public asset needs no ticket. A ticket
+reads nothing but `/a/`.

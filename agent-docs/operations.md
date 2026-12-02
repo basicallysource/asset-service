@@ -34,6 +34,7 @@ one restart at a time.
 | `ASSET_GITHUB_CLIENT_ID` | none | Enables sign-in. A device-flow client id, which is public by design -- there is no secret. Empty means this service issues no credentials and an operator mints them on the host. |
 | `ASSET_ADMIN_GITHUB_LOGINS` | none | Comma-separated GitHub logins that get full rights when they sign in. This is how the people who run it bootstrap without shell access. |
 | `ASSET_CLIENT_IP_HEADER` | none | The header a proxy in front of this service sets to the real client address, e.g. `CF-Connecting-IP`. Empty trusts none, which is the only safe default -- any caller can send a header. |
+| `ASSET_IDENTITY_URL` | none | The identity service's origin, for reading an asset with a grant ticket (`/a/KEY?grant=TICKET`, see the architecture). Empty means no asset is read with a ticket. |
 
 Rendition work runs in the service's own process, one asset at a time. On a
 host shared with something else, that is the thing that matters: resizing and

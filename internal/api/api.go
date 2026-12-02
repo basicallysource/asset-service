@@ -11,6 +11,7 @@ import (
 	"github.com/basicallysource/asset-service/internal/assets"
 	"github.com/basicallysource/asset-service/internal/auth"
 	"github.com/basicallysource/asset-service/internal/catalog"
+	"github.com/basicallysource/asset-service/internal/grants"
 	"github.com/basicallysource/asset-service/internal/httpx"
 	"github.com/basicallysource/asset-service/internal/identity"
 )
@@ -48,6 +49,9 @@ type Server struct {
 	// NoSlicing is a deployment that does not slice models: a claimed model
 	// job tells its worker to render only, and a model's manifest says so.
 	NoSlicing bool
+	// Grants asks an identity service whether a browser's ticket holds a
+	// resource (resources.go). Nil means no asset is read with a ticket.
+	Grants *grants.Identity
 
 	// readyProbe rate-limits the storage check behind /readyz.
 	readyProbe storageProbe
@@ -110,6 +114,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /v1/uploads/{id}/finish", s.finishUpload)
 	mux.HandleFunc("GET /v1/assets/{key...}", s.metadata)
 	mux.HandleFunc("GET /a/{key...}", s.deliver)
+	mux.HandleFunc("PUT /v1/resources/{resource}/assets", s.putResourceAssets)
+	mux.HandleFunc("GET /v1/resources/{resource}/assets", s.getResourceAssets)
 	mux.HandleFunc("POST /v1/jobs/claim", s.claimJob)
 	mux.HandleFunc("POST /v1/jobs/renditions", s.putRendition)
 	mux.HandleFunc("POST /v1/jobs/finish", s.finishJob)

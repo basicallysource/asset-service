@@ -249,6 +249,24 @@ slicing take, what keeps failing" (`asset-service stats`, on the host) without
 a metrics stack. Logging is best-effort by design: a log insert must never
 stop the queue.
 
+**A browser another service granted something reads with a ticket, not a
+credential.** A service that shares a set of files with people who have no
+account here (a folder behind an access code, say) protects it as a
+*resource* of an identity service, which holds which browsers were granted it.
+The service binds the files to the resource (`PUT /v1/resources/{resource}/assets`,
+only files in namespaces its credential may write), and sends a browser to
+`/a/KEY?grant=TICKET` with a ticket the identity service minted for that
+browser's grant, good for minutes and usually for that one file. Delivery asks
+the identity service about the ticket on every request (`internal/grants`,
+`ASSET_IDENTITY_URL`), and serves the file, as a signed URL that expires, only
+to a ticket that holds a resource the file is bound to and names that file or
+none; everything else is the 404 a missing asset gets, and an identity service
+that cannot be asked is 503, never a yes. Nothing about the ticket or the
+answer is stored, so a grant that ends ends here on the next request. The
+binding lives here, not at the identity service, because which files a
+resource opens is a fact about this service's namespaces: a resource's service
+can open only what it could already write, and could already publish.
+
 **Releases are automatic and versioned by derivation.** Merging to `main` runs
 the tests, builds an image, then tags the next patch version and publishes a
 release naming the image digest. Hosts poll for releases and install by digest.
@@ -269,6 +287,7 @@ internal/video         the same for video, by driving ffmpeg
 internal/model         renders and slice reports for 3D models, via OrcaSlicer
 internal/derive        which of those applies, and the one place that decides
 internal/identity      proving who somebody is, over GitHub's device flow
+internal/grants        asking an identity service whether a browser's ticket holds a resource
 internal/policy        what an account may do, in numbers, in one place
 internal/assets        the domain: hash, name, store, resolve
 internal/renditions    the worker that drains the queue
@@ -304,10 +323,10 @@ returns a `Principal`, and `internal/identity` proves who somebody is. A second
 provider -- a session minted by another service, an OIDC token from a build --
 is a new implementation of each, not a change to any handler.
 
-**Per-asset permissions.** Scopes are namespace-wide, which is the right
-granularity for machines. Anything finer -- this user may see these assets --
-belongs in the principal's scopes or in a check beside the visibility check in
-`readable`, not in a new concept.
+**Per-asset permissions** beyond the one below. Scopes are namespace-wide,
+which is the right granularity for machines. Anything finer -- this user may
+see these assets -- belongs in the principal's scopes or in a check beside the
+visibility check in `readable`, not in a new concept.
 
 **Large uploads.** A body is spooled to disk and stored in a single PUT, which
 is fine to a few gigabytes and simple. Multipart upload belongs in `objstore`
