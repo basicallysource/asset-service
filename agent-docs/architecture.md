@@ -256,12 +256,14 @@ account here (a folder behind an access code, say) protects it as a
 The service binds the files to the resource (`PUT /v1/resources/{resource}/assets`,
 only files in namespaces its credential may write), and sends a browser to
 `/a/KEY?grant=TICKET` with a ticket the identity service minted for that
-browser's grant, good for minutes and usually for that one file. Delivery asks
+browser's grant, good for minutes and for that one file. Delivery asks
 the identity service about the ticket on every request (`internal/grants`,
 `ASSET_IDENTITY_URL`), and serves the file, as a signed URL that expires, only
-to a ticket that holds a resource the file is bound to and names that file or
-none; everything else is the 404 a missing asset gets, and an identity service
-that cannot be asked is 503, never a yes. Nothing about the ticket or the
+to a ticket that holds a resource the file is bound to and names that file.
+Everything else, a grant that names no file included, is the 404 a missing
+asset gets, and an identity service that cannot be asked is 503, never a yes.
+A browser's own long-lived credential at the identity service never names a
+file, so it opens nothing here even if it leaks. Nothing about the ticket or the
 answer is stored, so a grant that ends ends here on the next request. The
 binding lives here, not at the identity service, because which files a
 resource opens is a fact about this service's namespaces: a resource's service

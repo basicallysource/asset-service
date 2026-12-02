@@ -65,20 +65,20 @@ func TestAGrantTicketReadsOnlyTheAssetsItsResourceOpens(t *testing.T) {
 		t.Fatalf("bind = %d %s", w.Code, w.Body.String())
 	}
 
-	// A ticket for the resource reads the bound asset, as a signed URL nothing may keep.
-	for _, ticket := range []string{"ticket-zip", "ticket-any"} {
-		w := h.do(t, http.MethodGet, "/a/"+zip+"?grant="+ticket, "", "")
-		if w.Code != http.StatusFound || w.Header().Get("Cache-Control") != "private, no-store" || w.Header().Get("Location") == "" {
-			t.Fatalf("%s = %d %v", ticket, w.Code, w.Header())
-		}
+	// A ticket for the resource and this asset reads it, as a signed URL nothing may keep.
+	w := h.do(t, http.MethodGet, "/a/"+zip+"?grant=ticket-zip", "", "")
+	if w.Code != http.StatusFound || w.Header().Get("Cache-Control") != "private, no-store" || w.Header().Get("Location") == "" {
+		t.Fatalf("ticket-zip = %d %v", w.Code, w.Header())
 	}
-	// Anything short of that is a missing asset.
+	// Anything short of that is a missing asset, a grant that names no asset
+	// included: that is how identity answers for a browser's long-lived pass.
 	for name, target := range map[string]string{
 		"no ticket":                 "/a/" + zip + "?grant=",
 		"an unknown ticket":         "/a/" + zip + "?grant=forged",
+		"a grant naming no asset":   "/a/" + zip + "?grant=ticket-any",
 		"a ticket for another item": "/a/" + zip + "?grant=ticket-other",
 		"another resource's ticket": "/a/" + zip + "?grant=ticket-folder-b",
-		"an unbound asset":          "/a/" + other + "?grant=ticket-any",
+		"an unbound asset":          "/a/" + other + "?grant=ticket-other",
 	} {
 		if w := h.do(t, http.MethodGet, target, "", ""); w.Code != http.StatusNotFound {
 			t.Errorf("%s = %d, want 404", name, w.Code)

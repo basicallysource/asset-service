@@ -18,8 +18,9 @@ import (
 // through an identity service's access codes (internal/grants). The service
 // that owns the resource binds the assets it may write; a browser it sends to
 // /a/KEY?grant=TICKET is served the asset when identity says the ticket holds a
-// resource the asset is bound to, and the ticket is for that asset or names
-// none. Anything short of that is the 404 a missing asset gets.
+// resource the asset is bound to and was minted for that asset. Anything short
+// of that is the 404 a missing asset gets: a ticket that names no asset, or a
+// longer-lived credential identity would also vouch for, opens nothing here.
 
 const maxResourceAssets = 1000
 
@@ -109,7 +110,7 @@ func (s *Server) writeResourceAssets(w http.ResponseWriter, r *http.Request, pri
 }
 
 // granted is readable for a browser a resource's service sent here with a
-// ticket. A public asset needs none.
+// ticket for this one asset. A public asset needs none.
 func (s *Server) granted(w http.ResponseWriter, r *http.Request) (catalog.Asset, bool) {
 	key, ticket := r.PathValue("key"), r.URL.Query().Get("grant")
 	asset, err := s.Assets.Get(r.Context(), key)
@@ -128,7 +129,7 @@ func (s *Server) granted(w http.ResponseWriter, r *http.Request) (catalog.Asset,
 		}
 		for _, resource := range resources {
 			item, err := s.Grants.Check(r.Context(), ticket, resource)
-			if err == nil && (item == "" || item == key) {
+			if err == nil && item == key {
 				return asset, true
 			}
 			if err != nil && !errors.Is(err, grants.ErrNoGrant) {

@@ -329,7 +329,7 @@ named by the service that owns it.
 Delivery for a browser another service sent, with a ticket that service got
 from the identity service (`ASSET_IDENTITY_URL`) for one browser's grant. The
 asset is delivered, as for a reader, when the identity service says the ticket
-holds a resource the asset is bound to and the ticket names this asset or no
-asset. Every other answer is `404`, like a missing asset; `503` when the
-identity service cannot be asked. A public asset needs no ticket. A ticket
-reads nothing but `/a/`.
+holds a resource the asset is bound to and was minted for this asset (its
+`item` is the asset's key). Every other answer is `404`, like a missing asset,
+a grant that names no asset included; `503` when the identity service cannot
+be asked. A public asset needs no ticket. A ticket reads nothing but `/a/`.

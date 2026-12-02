@@ -34,7 +34,7 @@ type Identity struct {
 }
 
 // Check reports whether ticket holds resource now, and the item the ticket
-// was minted for, empty when it names none.
+// was minted for, empty when it names none. Callers serve only the item.
 func (i *Identity) Check(ctx context.Context, ticket, resource string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
