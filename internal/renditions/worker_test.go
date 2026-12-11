@@ -210,8 +210,9 @@ func TestModelsAreQueued(t *testing.T) {
 }
 
 // Bytes that open like a PNG and then fall apart will never decode, so the
-// job is finished rather than retried until it is marked failed. (The PNG
-// signature is real: anything less does not get past the upload sniff.)
+// job is failed at once, with the reason, rather than retried until it runs
+// out of attempts. (The PNG signature is real: anything less does not get past
+// the upload sniff.)
 func TestUndecodableBytesAreGivenUpOnImmediately(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()
@@ -226,11 +227,47 @@ func TestUndecodableBytesAreGivenUpOnImmediately(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if status != assets.LadderReady || len(renditions) != 0 {
-		t.Errorf("status = %q with %d renditions", status, len(renditions))
+	if status != assets.LadderFailed || len(renditions) != 0 {
+		t.Errorf("status = %q with %d renditions, want failed with none", status, len(renditions))
 	}
-	if _, err := f.db.JobFor(ctx, asset.Key); err == nil {
-		t.Error("the job is still queued")
+	job, err := f.db.JobFor(ctx, asset.Key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if job.State != catalog.JobFailed || job.Attempts != 1 || job.LastError == "" {
+		t.Errorf("job = %+v, want failed after one attempt, with a reason", job)
+	}
+}
+
+// An image larger than the worker may decode is refused from its header and
+// failed for good on the first attempt, saying why -- not decoded, not
+// retried, and not left to take the worker down with it.
+func TestAnImageTooLargeToDecodeIsFailedForGood(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	f.worker.Options.Image.MaxPixels = 1_000_000
+
+	asset := f.upload(t, "river.png", "image/png", photo(t, 1200, 900))
+
+	if worked, err := f.worker.processOne(ctx); !worked || err != nil {
+		t.Fatalf("processOne = %v, %v", worked, err)
+	}
+
+	job, err := f.db.JobFor(ctx, asset.Key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if job.State != catalog.JobFailed || job.Attempts != 1 {
+		t.Errorf("job = %+v, want failed after one attempt", job)
+	}
+	if !strings.Contains(job.LastError, "1200x900") || !strings.Contains(job.LastError, "megapixels") {
+		t.Errorf("the reason does not say what was too large: %q", job.LastError)
+	}
+	if _, status, _ := f.service.Ladder(ctx, asset); status != assets.LadderFailed {
+		t.Errorf("ladder status = %q, want failed", status)
+	}
+	if worked, err := f.worker.processOne(ctx); worked || err != nil {
+		t.Errorf("the worker took the refused job again: %v, %v", worked, err)
 	}
 }
 
@@ -307,25 +344,50 @@ func TestAttemptsAreCappedAndTheJobEndsUpFailed(t *testing.T) {
 // A job that kills its worker every time must run out of attempts. Before
 // this, a release left attempts at zero, so the restarted worker was handed
 // the same poison pill for ever and every other namespace queued behind it.
+//
+// Both ways a dead worker's claim comes back are bounded the same way: a
+// worker in the service's process is released when it restarts, and one on
+// another machine when its claim goes quiet for too long.
 func TestAJobThatKeepsKillingTheWorkerIsGivenUpOn(t *testing.T) {
-	f := newFixture(t)
-	ctx := context.Background()
-
-	f.upload(t, "river.png", "image/png", photo(t, 1200, 900))
-
 	const limit = 3
-	for i := 0; i < limit; i++ {
-		if _, err := f.db.ClaimJob(ctx, time.Now().UTC()); err != nil {
-			t.Fatalf("claim %d: %v", i, err)
-		}
-		// The worker dies here, so it never reports: only the release runs.
-		if _, err := f.db.ReleaseClaimedJobs(ctx, limit); err != nil {
-			t.Fatalf("release %d: %v", i, err)
-		}
-	}
+	for _, release := range []struct {
+		name string
+		run  func(context.Context, *catalog.DB) (int64, error)
+	}{
+		{"on restart", func(ctx context.Context, db *catalog.DB) (int64, error) {
+			return db.ReleaseClaimedJobs(ctx, limit)
+		}},
+		{"when the claim goes stale", func(ctx context.Context, db *catalog.DB) (int64, error) {
+			return db.ReleaseStaleJobs(ctx, time.Now().UTC().Add(time.Hour), limit)
+		}},
+	} {
+		t.Run(release.name, func(t *testing.T) {
+			f := newFixture(t)
+			ctx := context.Background()
 
-	if _, err := f.db.ClaimJob(ctx, time.Now().UTC()); !errors.Is(err, catalog.ErrNotFound) {
-		t.Fatalf("a job past its attempt limit was claimed again: err = %v", err)
+			asset := f.upload(t, "river.png", "image/png", photo(t, 1200, 900))
+
+			for i := 0; i < limit; i++ {
+				if _, err := f.db.ClaimJob(ctx, time.Now().UTC()); err != nil {
+					t.Fatalf("claim %d: %v", i, err)
+				}
+				// The worker dies here, so it never reports: only the release runs.
+				if _, err := release.run(ctx, f.db); err != nil {
+					t.Fatalf("release %d: %v", i, err)
+				}
+			}
+
+			if _, err := f.db.ClaimJob(ctx, time.Now().UTC()); !errors.Is(err, catalog.ErrNotFound) {
+				t.Fatalf("a job past its attempt limit was claimed again: err = %v", err)
+			}
+			job, err := f.db.JobFor(ctx, asset.Key)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if job.State != catalog.JobFailed || job.Attempts != limit || job.LastError == "" {
+				t.Errorf("job = %+v, want failed after %d attempts, with a reason", job, limit)
+			}
+		})
 	}
 }
 

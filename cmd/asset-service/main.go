@@ -198,7 +198,10 @@ func serve() error {
 			Catalog: db,
 			Store:   store,
 			Options: derive.Options{
-				Image: imaging.Options{Widths: cfg.RenditionWidths, Quality: cfg.RenditionQuality},
+				Image: imaging.Options{
+					Widths: cfg.RenditionWidths, Quality: cfg.RenditionQuality,
+					MaxPixels: cfg.RenditionMaxPixels, MaxSide: cfg.RenditionMaxSide,
+				},
 				Video: video.Options{Widths: cfg.VideoWidths, CRF: cfg.VideoCRF, Preset: cfg.VideoPreset},
 				Model: modelOpts,
 			},

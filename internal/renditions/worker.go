@@ -139,6 +139,12 @@ func (w *Worker) processOne(ctx context.Context) (bool, error) {
 	}
 
 	if err := w.build(ctx, job.AssetKey); err != nil {
+		// Bytes that will never derive -- unreadable, or too large to hold --
+		// are failed for good, with the reason on the job for anyone to read.
+		if derive.Permanent(err) {
+			w.Logger.Warn("renditions: given up on", "asset", job.AssetKey, "error", err)
+			return true, w.Catalog.AbandonJob(ctx, job.AssetKey, err.Error())
+		}
 		delay := backoff(job.Attempts)
 		w.Logger.Error("renditions: failed",
 			"asset", job.AssetKey, "attempt", job.Attempts+1, "retry_in", delay, "error", err)
@@ -177,12 +183,6 @@ func (w *Worker) build(ctx context.Context, key string) error {
 	started := w.now()
 	ladder, err := derive.Ladder(ctx, original, asset.ContentType, w.Options)
 	if err != nil {
-		// Bytes that claim to be an image or a video and are not will never
-		// decode, so there is nothing to come back for.
-		if errors.Is(err, derive.ErrUnsupported) {
-			w.Logger.Warn("renditions: not readable", "asset", asset.Key, "error", err)
-			return nil
-		}
 		return err
 	}
 

@@ -123,7 +123,9 @@ func tagInIFD0(tiff []byte) int {
 }
 
 // orient turns img the way the tag says it should be displayed, so that
-// everything downstream sees pixels that are already the right way up.
+// everything downstream sees pixels that are already the right way up. It is
+// given a rung rather than an original: it copies, and a copy of a rung is
+// small.
 //
 // Values 2, 4, 5 and 7 are mirrored as well as turned -- rare, but a phone
 // held facing the wrong way produces them, and reading half the tag would be

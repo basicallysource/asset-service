@@ -127,6 +127,9 @@ func TestBytesThatLieAboutTheirTypeAreNotWorthRetrying(t *testing.T) {
 	if !errors.Is(err, ErrUnsupported) {
 		t.Fatalf("got %v, want ErrUnsupported", err)
 	}
+	if !Permanent(err) {
+		t.Error("unreadable bytes are not reported as permanent")
+	}
 }
 
 // phonePhoto writes the shape a phone actually hands over: landscape pixels,
@@ -184,5 +187,21 @@ func TestAnImageIsMeasuredInTheShapeItIsLookedAtIn(t *testing.T) {
 	}
 	if width != 1200 || height != 900 {
 		t.Errorf("measured %dx%d, want 1200x900", width, height)
+	}
+}
+
+// An image over the worker's limit is refused, and like bytes that lie about
+// their type, it is not worth another attempt: it will be as large next time.
+func TestAnImageTooLargeToDecodeIsNotWorthRetrying(t *testing.T) {
+	opts := Options{Image: imaging.Options{MaxPixels: 1_000_000}}
+	_, err := Ladder(context.Background(), imageFile(t, 1200, 900), "image/png", opts)
+	if !errors.Is(err, ErrTooLarge) {
+		t.Fatalf("got %v, want ErrTooLarge", err)
+	}
+	if !Permanent(err) {
+		t.Error("a refusal on size is not reported as permanent")
+	}
+	if Permanent(errors.New("storage was unreachable")) {
+		t.Error("an ordinary failure is reported as permanent")
 	}
 }

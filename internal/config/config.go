@@ -41,6 +41,10 @@ type Config struct {
 	RenditionQuality  int
 	RenditionPoll     time.Duration
 	RenditionAttempts int
+	// RenditionMaxPixels and RenditionMaxSide bound the images a worker will
+	// decode; anything larger is failed, with the reason, rather than tried.
+	RenditionMaxPixels int
+	RenditionMaxSide   int
 
 	// Slicing is whether this deployment slices models with OrcaSlicer. Off,
 	// a model's ladder is its render alone and its manifest says how to
@@ -107,6 +111,8 @@ func Load() (Config, error) {
 	cfg.RenditionQuality = number("RENDITION_QUALITY", imaging.DefaultQuality, 1, 100, &problems)
 	cfg.RenditionPoll = duration("RENDITION_POLL", renditions.DefaultPoll, &problems)
 	cfg.RenditionAttempts = number("RENDITION_ATTEMPTS", renditions.DefaultMaxAttempts, 1, 100, &problems)
+	cfg.RenditionMaxPixels = number("RENDITION_MAX_MEGAPIXELS", imaging.DefaultMaxPixels/1e6, 1, 10_000, &problems) * 1e6
+	cfg.RenditionMaxSide = number("RENDITION_MAX_SIDE", imaging.DefaultMaxSide, 1, 1_000_000, &problems)
 	cfg.Slicing = boolean("SLICING", true, &problems)
 	cfg.VideoWidths = widths("VIDEO_WIDTHS", video.DefaultWidths, &problems)
 	cfg.VideoCRF = number("VIDEO_CRF", video.DefaultCRF, 0, 51, &problems)

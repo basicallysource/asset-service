@@ -202,8 +202,9 @@ func (s *Server) putRendition(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// finishJob closes a claim. An empty error means it worked; anything else is
-// recorded and retried until the job has failed too many times.
+// finishJob closes a claim. An empty error means it worked; a permanent one
+// fails the job for good; anything else is recorded and retried until the job
+// has failed too many times.
 func (s *Server) finishJob(w http.ResponseWriter, r *http.Request) {
 	key := r.URL.Query().Get("key")
 	if key == "" {
@@ -216,7 +217,8 @@ func (s *Server) finishJob(w http.ResponseWriter, r *http.Request) {
 
 	var report struct {
 		Error string `json:"error"`
-		// Permanent means the bytes will never derive, so retrying is pointless.
+		// Permanent means the bytes will never derive, so retrying is pointless
+		// and the job is failed at once.
 		Permanent bool `json:"permanent"`
 	}
 	if r.ContentLength > 0 {
@@ -227,17 +229,17 @@ func (s *Server) finishJob(w http.ResponseWriter, r *http.Request) {
 	}
 
 	ctx := r.Context()
-	if report.Error != "" && !report.Permanent {
-		if err := s.Catalog.FailJob(ctx, key, report.Error,
-			time.Now().UTC().Add(retryAfterFailure), s.maxAttempts()); err != nil {
-			s.writeAssetError(w, r, err)
-			return
-		}
-		w.WriteHeader(http.StatusNoContent)
-		return
+	var err error
+	switch {
+	case report.Error == "":
+		err = s.Catalog.CompleteJob(ctx, key)
+	case report.Permanent:
+		err = s.Catalog.AbandonJob(ctx, key, report.Error)
+	default:
+		err = s.Catalog.FailJob(ctx, key, report.Error,
+			time.Now().UTC().Add(retryAfterFailure), s.maxAttempts())
 	}
-
-	if err := s.Catalog.CompleteJob(ctx, key); err != nil {
+	if err != nil {
 		s.writeAssetError(w, r, err)
 		return
 	}

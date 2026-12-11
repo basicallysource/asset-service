@@ -154,6 +154,23 @@ func (db *DB) FailJob(ctx context.Context, assetKey, reason string, retryAt time
 	return nil
 }
 
+// AbandonJob fails a job for good, whatever attempts it has left. It is for a
+// worker that has seen something no retry can change -- bytes that are not
+// what they claim, an image too large to decode -- so the reason is recorded
+// and shown rather than tried again.
+func (db *DB) AbandonJob(ctx context.Context, assetKey, reason string) error {
+	db.logDerivation(ctx, assetKey, "failed", reason, time.Now().UTC())
+	_, err := db.sql.ExecContext(ctx, `
+		UPDATE jobs
+		SET attempts = attempts + 1, state = 'failed', last_error = ?, updated_at = ?
+		WHERE asset_key = ?`,
+		reason, time.Now().UTC().Format(time.RFC3339Nano), assetKey)
+	if err != nil {
+		return fmt.Errorf("catalog: abandon %s: %w", assetKey, err)
+	}
+	return nil
+}
+
 // ReleaseClaimedJobs puts work that was in flight back in the queue. A process
 // that dies mid-job leaves its row saying "running"; without this, that asset
 // would never get its renditions.

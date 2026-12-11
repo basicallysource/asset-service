@@ -292,7 +292,9 @@ worker can no more name an object than an uploader can.
 Close a claim. Query: `key`. Body, optional:
 `{"error": "...", "permanent": true}`. No error means it worked. An error puts
 the job back for another attempt unless `permanent` says the bytes will never
-derive, in which case there is nothing to come back for.
+derive -- they are not what they claim, or the image is larger than the worker
+may decode -- in which case the job is failed at once, with the error as its
+reason, and the manifest says `failed`.
 
 ## GET /healthz, GET /readyz
 

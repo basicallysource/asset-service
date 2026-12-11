@@ -32,8 +32,20 @@ import (
 const FullName = imaging.FullName
 
 // ErrUnsupported means the bytes are not what their content type claims, so
-// there is nothing to come back for. Anything else is worth a retry.
+// there is nothing to come back for.
 var ErrUnsupported = errors.New("derive: cannot read this asset")
+
+// ErrTooLarge means the asset is bigger than a worker will take on -- an image
+// with more pixels than imaging.Options allows. Nothing to come back for
+// either: the bytes will be the same size next time.
+var ErrTooLarge = errors.New("derive: too large to derive")
+
+// Permanent reports whether err means trying again cannot help. A job that
+// fails this way is failed for good and says why; anything else is worth a
+// retry.
+func Permanent(err error) bool {
+	return errors.Is(err, ErrUnsupported) || errors.Is(err, ErrTooLarge)
+}
 
 // Rendition is one derived form of an asset.
 type Rendition struct {
@@ -106,8 +118,11 @@ func Ladder(ctx context.Context, path, contentType string, opts Options) ([]Rend
 		}
 		ladder, err := imaging.Ladder(src, opts.Image)
 		if err != nil {
-			if errors.Is(err, imaging.ErrUnsupported) {
+			switch {
+			case errors.Is(err, imaging.ErrUnsupported):
 				return nil, fmt.Errorf("%w: %v", ErrUnsupported, err)
+			case errors.Is(err, imaging.ErrTooLarge):
+				return nil, fmt.Errorf("%w: %v", ErrTooLarge, err)
 			}
 			return nil, err
 		}

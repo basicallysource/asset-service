@@ -141,14 +141,47 @@ the frame the sensor saw and an EXIF tag saying which way up it was held, and
 the standard library's decoders ignore that tag entirely -- so a ladder built
 straight off the pixels comes out sideways, which is how a batch of documentation
 photographs once shipped on their side. `internal/imaging` reads the tag
-itself, a JPEG's APP1 segment and about a screen of code, and bakes it into the
-pixels before anything is scaled: every rung is upright and nothing downstream
-has to know the tag exists. All eight values, mirrored ones included; anything
+itself, a JPEG's APP1 segment and about a screen of code, and bakes it into
+each rung as it is made -- scaled as stored, then turned, which comes to the
+same pixels and copies a rung rather than a whole original: every rung is
+upright and nothing downstream has to know the tag exists. All eight values, mirrored ones included; anything
 unreadable or absent means the pixels are already right, because turning a
 picture that was up is as wrong as leaving a sideways one alone. JPEG only --
 WebP can carry EXIF too, but nothing that uploads here produces a rotated one,
 and that is a second container to walk for a case that has not arrived. The
 original is stored byte-exact as ever; only what is derived from it turns.
+
+**An image is measured before it is decoded, and one too large is refused.**
+Decoding is where a picture's size turns into memory, and a file's size says
+little about it: a 3.6 MB JPEG of a slide deck exported as one long page,
+1922x34913 pixels, decodes to a hundred megabytes, and its 1600 px rung wanted
+another 1.8 GB of scaler scratch -- which took down the shared machine the
+worker ran on, and then, restarted, took it down again. So the header is read
+first, and an image over a pixel count or a side length (64 megapixels and
+20,000 px by default, `ASSET_RENDITION_MAX_MEGAPIXELS` and
+`ASSET_RENDITION_MAX_SIDE`, `--max-megapixels` and `--max-side` for a worker
+elsewhere) is never decoded at all. The limits are pixels rather than bytes
+because pixels are what cost memory; they admit a 50-megapixel phone camera
+and a long page screenshot, and refuse a deck or a panorama that no page shows
+at full size anyway.
+
+Within them, a resize is held to a fixed scratch budget. The scaler's own
+buffer is 32 bytes for every destination column of every source row, so past
+the budget its two passes are made separately and in strips -- along rows a
+band of rows at a time, down columns a band of columns at a time. One axis
+left at a scale of one is left exactly alone, so the strips need nothing from
+each other and the result is the one-shot result. Go's decoders cannot shrink
+while decoding, so the decoded original is still held whole; that is what the
+pixel limit bounds.
+
+A job that cannot succeed fails at once and says why. Bytes that are not what
+their content type claims and images over the limit are the same case to the
+queue (`derive.Permanent`): retrying cannot change them, so the job is marked
+failed on its first attempt with the reason as its error, and the manifest
+says `failed`. Anything else is retried, and a job that kills its worker
+rather than failing is charged an attempt each time its claim comes back --
+on restart, or when it goes stale -- so a poison file costs a bounded number
+of crashes, never a loop.
 
 **Video is stored as it arrives and served as something a browser should
 download.** The upload is the camera's own file; the ladder is H.264 in MP4 at

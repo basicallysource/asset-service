@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -17,6 +16,7 @@ import (
 	"time"
 
 	"github.com/basicallysource/asset-service/internal/derive"
+	"github.com/basicallysource/asset-service/internal/imaging"
 	"github.com/basicallysource/asset-service/internal/model"
 	"github.com/basicallysource/asset-service/internal/video"
 )
@@ -36,6 +36,8 @@ func workCommand(args []string) error {
 	once := flags.Bool("once", false, "drain the queue and stop, rather than waiting for more")
 	poll := flags.Duration("poll", 15*time.Second, "how long to wait when there is nothing to do")
 	preset := flags.String("preset", video.DefaultPreset, "libx264 speed against size")
+	megapixels := flags.Int("max-megapixels", imaging.DefaultMaxPixels/1e6, "refuse to decode an image with more pixels than this")
+	side := flags.Int("max-side", imaging.DefaultMaxSide, "refuse to decode an image with a side longer than this")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
@@ -58,7 +60,11 @@ func workCommand(args []string) error {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
-	options := derive.Options{Video: video.Options{Preset: *preset}, Model: modelOpts}
+	options := derive.Options{
+		Image: imaging.Options{MaxPixels: *megapixels * 1e6, MaxSide: *side},
+		Video: video.Options{Preset: *preset},
+		Model: modelOpts,
+	}
 	for ctx.Err() == nil {
 		worked, err := workOne(ctx, c, options)
 		if err != nil {
@@ -111,7 +117,7 @@ func workOne(ctx context.Context, c *client, options derive.Options) (bool, erro
 	count, err := build(ctx, c, claimed, options)
 	if err != nil {
 		// Bytes that will never derive are not worth offering to anyone else.
-		permanent := errors.Is(err, derive.ErrUnsupported)
+		permanent := derive.Permanent(err)
 		fmt.Fprintf(os.Stderr, "  failed: %v\n", err)
 		return true, finish(c, claimed.Key, err.Error(), permanent)
 	}

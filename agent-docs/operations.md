@@ -27,6 +27,8 @@ one restart at a time.
 | `ASSET_RENDITION_QUALITY` | `82` | JPEG quality, 1-100. Does not apply to renditions kept as PNG. |
 | `ASSET_RENDITION_POLL` | `15s` | Idle interval. Work normally starts at once; this catches anything missed. |
 | `ASSET_RENDITION_ATTEMPTS` | `4` | Failures before an asset is left alone and reported as failed. |
+| `ASSET_RENDITION_MAX_MEGAPIXELS` | `64` | The largest image decoded at all, in pixels. Anything larger is failed at once, with the reason, from its header alone. |
+| `ASSET_RENDITION_MAX_SIDE` | `20000` | The longest side, in pixels, of an image that is decoded at all. |
 | `ASSET_SLICING` | `true` | Slice 3D models with OrcaSlicer. Off, a model's ladder is its render alone, no machine needs a slicer, and its manifest says how to supply the slice reports; see below. |
 | `ASSET_VIDEO_WIDTHS` | `960,1920` | Widths to encode video at, up to the source's own. A narrower source gets one encode at its own width. |
 | `ASSET_VIDEO_CRF` | `26` | H.264 quality, 0-51, lower being better and larger. |
@@ -67,8 +69,17 @@ ASSET_SERVICE_URL=https://assets.example.com ASSET_SERVICE_TOKEN=asset_... \
 It claims a job, fetches the original straight from storage, derives, sends the
 bytes back, and asks for the next one. `--once` drains the queue and stops,
 which is what a cron job or a burst machine wants; `--preset veryfast` trades
-size for time. Stopping it at any point is safe: a claim that goes quiet for
-half an hour is offered to somebody else.
+size for time; `--max-megapixels` and `--max-side` are the image limits above.
+Stopping it at any point is safe: a claim that goes quiet for half an hour is
+offered to somebody else, and counts as an attempt.
+
+**Give a worker under a memory limit a Go one too.** Go does not read a
+container's or a systemd unit's memory limit, and left alone it lets its heap
+grow to twice what is live before collecting -- past a cgroup's `MemoryMax`,
+where the kernel kills it. Set `GOMEMLIMIT` a little under the limit
+(`Environment=GOMEMLIMIT=600MiB` beside `MemoryMax=900M`, say) and it collects
+before it gets there. Within the image limits a worker needs a few hundred
+megabytes at the most.
 
 Several workers can run at once. Each claim is taken under a write lock, so two
 workers never get the same job.

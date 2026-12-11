@@ -153,6 +153,14 @@ func TestBytesThatWillNeverDeriveAreNotOfferedAgain(t *testing.T) {
 	if res, _ := claim(t, h, h.worker); res.Code != http.StatusNoContent {
 		t.Errorf("a permanently failed job was offered again: %d", res.Code)
 	}
+
+	// And it says so, rather than passing for a ladder that finished.
+	manifest := h.do(t, http.MethodGet, "/v1/assets/"+key, h.reader, "")
+	var got map[string]any
+	json.Unmarshal(manifest.Body.Bytes(), &got)
+	if got["renditions_status"] != "failed" {
+		t.Errorf("renditions_status is %v, want failed", got["renditions_status"])
+	}
 }
 
 // A deployment that does not slice says so to the worker that claims a model
