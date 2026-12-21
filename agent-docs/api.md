@@ -82,7 +82,7 @@ Upload. The body is the raw file; there is no multipart form.
 |---|---|---|
 | `namespace` | required | Lowercase letters, digits and dashes, and not one of this service's own route names (`v1`, `a`, `login`, `healthz`, `readyz`) -- those are refused so that assets and the API can share a hostname. The unit access is granted over. |
 | `filename` | required | The original name. Used for the readable half of the key and kept in the manifest. |
-| `visibility` | optional | `public` (default) or `private`. |
+| `visibility` | optional | `private` (default) or `public`. `public` is allowed only in namespaces listed in `ASSET_PUBLIC_NAMESPACES`. |
 
 `Content-Type` on the request becomes the asset's content type. If it is absent
 or `application/octet-stream`, it is inferred from the extension.
@@ -101,7 +101,8 @@ same manifest either way, and `Location` names the asset. Uploading the same
 bytes again is not an error and stores nothing new.
 
 Other answers: `400` unusable namespace, filename, visibility or empty body;
-`401` no credential; `403` no write scope for that namespace; `409` the key
+`401` no credential; `403` no write scope for that namespace, or `visibility=public`
+for a namespace not in `ASSET_PUBLIC_NAMESPACES`; `409` the key
 already holds different bytes (a hash prefix collision, which is refused rather
 than resolved); `413` past the configured size limit.
 

@@ -119,3 +119,33 @@ func TestSlicingDefaultsOnAndCanBeTurnedOff(t *testing.T) {
 		t.Fatalf("a bad value was accepted: %v", err)
 	}
 }
+
+func TestPublicNamespacesDefaultEmptyAndValidate(t *testing.T) {
+	setRequired(t)
+
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("default Load: %v", err)
+	}
+	if len(cfg.PublicNamespaces) != 0 {
+		t.Fatalf("default PublicNamespaces = %v, want empty", cfg.PublicNamespaces)
+	}
+
+	t.Setenv("ASSET_PUBLIC_NAMESPACES", " web, sorter-docs , web, ")
+	cfg, err = Load()
+	if err != nil {
+		t.Fatalf("valid list: %v", err)
+	}
+	if strings.Join(cfg.PublicNamespaces, ",") != "web,sorter-docs" {
+		t.Fatalf("PublicNamespaces = %v, want [web sorter-docs]", cfg.PublicNamespaces)
+	}
+
+	for _, bad := range []string{"*", "web,*", "Docs", "bad_ns", "-leading"} {
+		t.Run(bad, func(t *testing.T) {
+			t.Setenv("ASSET_PUBLIC_NAMESPACES", bad)
+			if _, err := Load(); err == nil || !strings.Contains(err.Error(), "ASSET_PUBLIC_NAMESPACES") {
+				t.Errorf("ASSET_PUBLIC_NAMESPACES=%q was accepted (err=%v)", bad, err)
+			}
+		})
+	}
+}

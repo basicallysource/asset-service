@@ -118,3 +118,32 @@ func TestAnUploadIsOnlyItsOpeners(t *testing.T) {
 		t.Errorf("an anonymous part: %d, want 401", w.Code)
 	}
 }
+
+func TestMultipartUploadDefaultsPrivateAndEnforcesPublicAllowlist(t *testing.T) {
+	h := newHarness(t)
+
+	// Default /v1/uploads without visibility stores private.
+	id := openedID(t, h.open(t, h.writer, 5))
+	if w := h.part(t, h.writer, id, 0, "hello"); w.Code != http.StatusNoContent {
+		t.Fatalf("part: %d", w.Code)
+	}
+	w := h.do(t, http.MethodPost, "/v1/uploads/"+id+"/finish", h.writer, "")
+	if w.Code != http.StatusCreated {
+		t.Fatalf("finish: %d %s", w.Code, w.Body.String())
+	}
+	if m := decode(t, w); m.Visibility != "private" || !m.URLExpires {
+		t.Errorf("default multipart upload = %+v, want private", m)
+	}
+
+	// Opening a public multipart upload in a non-allowlisted namespace is refused upfront.
+	h.server.Assets.PublicNamespaces = nil
+	r := httptest.NewRequest(http.MethodPost, "/v1/uploads?namespace=docs&filename=pub.txt&visibility=public", nil)
+	r.Header.Set("Authorization", "Bearer "+h.writer)
+	r.Header.Set("Content-Type", "text/plain")
+	r.Header.Set("Upload-Length", "5")
+	rec := httptest.NewRecorder()
+	h.handler.ServeHTTP(rec, r)
+	if rec.Code != http.StatusForbidden {
+		t.Errorf("public multipart open with empty allowlist = %d, want 403 (%s)", rec.Code, rec.Body.String())
+	}
+}

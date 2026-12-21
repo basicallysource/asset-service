@@ -55,11 +55,12 @@ func newHarness(t *testing.T) *harness {
 	store := objstore.NewMemory()
 	server := &Server{
 		Assets: &assets.Service{
-			Store:        store,
-			Catalog:      db,
-			MaxBytes:     1 << 16,
-			SpoolDir:     t.TempDir(),
-			SignedURLTTL: time.Minute,
+			Store:            store,
+			Catalog:          db,
+			MaxBytes:         1 << 16,
+			SpoolDir:         t.TempDir(),
+			SignedURLTTL:     time.Minute,
+			PublicNamespaces: []string{"docs"},
 		},
 		Auth:    &auth.APIKeys{Keys: CatalogKeys(db)},
 		Catalog: db,
@@ -140,7 +141,7 @@ func TestUploadRequiresAWriteScope(t *testing.T) {
 func TestUploadReturnsAManifestAndIsIdempotent(t *testing.T) {
 	h := newHarness(t)
 
-	first := h.do(t, http.MethodPost, "/v1/assets?namespace=docs&filename=note.txt", h.writer, "hello")
+	first := h.do(t, http.MethodPost, "/v1/assets?namespace=docs&filename=note.txt&visibility=public", h.writer, "hello")
 	if first.Code != http.StatusCreated {
 		t.Fatalf("status = %d (%s)", first.Code, first.Body.String())
 	}
@@ -168,7 +169,7 @@ func TestUploadReturnsAManifestAndIsIdempotent(t *testing.T) {
 		t.Errorf("url = %q, want the store's public URL", created.URL)
 	}
 
-	second := h.do(t, http.MethodPost, "/v1/assets?namespace=docs&filename=note.txt", h.writer, "hello")
+	second := h.do(t, http.MethodPost, "/v1/assets?namespace=docs&filename=note.txt&visibility=public", h.writer, "hello")
 	if second.Code != http.StatusOK {
 		t.Errorf("re-upload status = %d, want 200", second.Code)
 	}
@@ -206,7 +207,7 @@ func TestUploadRejectsBadRequests(t *testing.T) {
 
 func TestPublicAssetsAreReadableByAnyone(t *testing.T) {
 	h := newHarness(t)
-	key := decode(t, h.do(t, http.MethodPost, "/v1/assets?namespace=docs&filename=note.txt", h.writer, "hello")).Key
+	key := decode(t, h.do(t, http.MethodPost, "/v1/assets?namespace=docs&filename=note.txt&visibility=public", h.writer, "hello")).Key
 
 	meta := h.do(t, http.MethodGet, "/v1/assets/"+key, "", "")
 	if meta.Code != http.StatusOK {
@@ -225,6 +226,60 @@ func TestPublicAssetsAreReadableByAnyone(t *testing.T) {
 	}
 	if delivery.Body.Len() != 0 {
 		t.Error("the service sent bytes; it must only send a redirect")
+	}
+}
+
+func TestUploadsDefaultToPrivateAndRefusePublicOutsideAllowlist(t *testing.T) {
+	h := newHarness(t)
+	// Grant write/read to internal, which is NOT in PublicNamespaces (only "docs" is).
+	token, id, hash, err := auth.NewToken()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := h.server.Catalog.InsertAPIKey(context.Background(), catalog.APIKey{
+		ID: id, Name: "internal-ci", SecretHash: hash, Scopes: []string{"write:internal", "read:internal"}, CreatedAt: time.Now().UTC(),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Omitting visibility stores private even on an allowlisted namespace.
+	w := h.do(t, http.MethodPost, "/v1/assets?namespace=docs&filename=default.txt", h.writer, "secret")
+	if w.Code != http.StatusCreated {
+		t.Fatalf("default upload to docs = %d (%s)", w.Code, w.Body.String())
+	}
+	got := decode(t, w)
+	if got.Visibility != catalog.VisibilityPrivate || !got.URLExpires {
+		t.Errorf("default upload to allowlisted namespace = %+v, want private & expiring", got)
+	}
+	if anon := h.do(t, http.MethodGet, "/v1/assets/"+got.Key, "", ""); anon.Code != http.StatusUnauthorized {
+		t.Errorf("anonymous read of default upload = %d, want 401", anon.Code)
+	}
+
+	// Omitting visibility on a private namespace also stores private.
+	w = h.do(t, http.MethodPost, "/v1/assets?namespace=internal&filename=report.txt", token, "report")
+	if w.Code != http.StatusCreated {
+		t.Fatalf("default upload to internal = %d (%s)", w.Code, w.Body.String())
+	}
+	internalAsset := decode(t, w)
+	if internalAsset.Visibility != catalog.VisibilityPrivate || !internalAsset.URLExpires {
+		t.Errorf("default upload to internal = %+v, want private & expiring", internalAsset)
+	}
+
+	// Requesting visibility=public on a non-allowlisted namespace is 403 Forbidden.
+	beforeCount := h.store.Len()
+	w = h.do(t, http.MethodPost, "/v1/assets?namespace=internal&filename=leak.txt&visibility=public", token, "nope")
+	if w.Code != http.StatusForbidden {
+		t.Errorf("public upload to internal = %d, want 403 (%s)", w.Code, w.Body.String())
+	}
+	if h.store.Len() != beforeCount {
+		t.Errorf("refused public upload wrote to store")
+	}
+
+	// Emptying the allowlist refuses public uploads everywhere.
+	h.server.Assets.PublicNamespaces = nil
+	w = h.do(t, http.MethodPost, "/v1/assets?namespace=docs&filename=blocked.txt&visibility=public", h.writer, "nope")
+	if w.Code != http.StatusForbidden {
+		t.Errorf("public upload with empty allowlist = %d, want 403 (%s)", w.Code, w.Body.String())
 	}
 }
 
@@ -335,7 +390,7 @@ func TestAnImageUploadReportsItsLadderAsPending(t *testing.T) {
 // this service may take it for an image and cache it. It must say not to.
 func TestManifestsAreNotCacheable(t *testing.T) {
 	h := newHarness(t)
-	key := decode(t, h.do(t, http.MethodPost, "/v1/assets?namespace=docs&filename=note.txt", h.writer, "hello")).Key
+	key := decode(t, h.do(t, http.MethodPost, "/v1/assets?namespace=docs&filename=note.txt&visibility=public", h.writer, "hello")).Key
 
 	for _, target := range []string{"/v1/assets/" + key, "/healthz"} {
 		w := h.do(t, http.MethodGet, target, "", "")

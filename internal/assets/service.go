@@ -38,6 +38,9 @@ var (
 	// the same prefix under the same name, and the service refuses rather than
 	// letting a URL start lying about its content.
 	ErrDigestCollision = errors.New("key already holds different bytes")
+	// ErrPublicForbidden means an upload asked for public visibility in a
+	// namespace the deployment has not allowlisted for public objects.
+	ErrPublicForbidden = errors.New("namespace does not allow public uploads")
 )
 
 // Service stores and resolves assets.
@@ -52,6 +55,10 @@ type Service struct {
 
 	// SignedURLTTL is how long a private asset's URL stays valid.
 	SignedURLTTL time.Duration
+
+	// PublicNamespaces are the namespaces allowed to accept public uploads.
+	// Empty means no upload may be public.
+	PublicNamespaces []string
 
 	// Now is the clock, swapped in tests.
 	Now func() time.Time
@@ -80,7 +87,9 @@ type PutRequest struct {
 	Namespace   string
 	Filename    string
 	ContentType string
-	Private     bool
+	// Public stores the asset with public visibility. Defaults to false
+	// (private) so omitting it can never accidentally publish internal files.
+	Public bool
 	// By names the principal doing the upload, for the audit trail, and
 	// AccountID the account whose limits it counted against.
 	By        string
@@ -98,6 +107,16 @@ type PutResult struct {
 	Created bool
 }
 
+// AllowsPublic reports whether namespace is allowlisted to hold public objects.
+func (s *Service) AllowsPublic(namespace string) bool {
+	for _, allowed := range s.PublicNamespaces {
+		if allowed == namespace {
+			return true
+		}
+	}
+	return false
+}
+
 // Put stores an asset.
 //
 // It is idempotent by construction rather than by checking: identical bytes
@@ -110,6 +129,9 @@ func (s *Service) Put(ctx context.Context, req PutRequest) (PutResult, error) {
 	}
 	if strings.TrimSpace(req.Filename) == "" {
 		return PutResult{}, fmt.Errorf("%w: filename is required", ErrBadRequest)
+	}
+	if req.Public && !s.AllowsPublic(req.Namespace) {
+		return PutResult{}, fmt.Errorf("%w: %s", ErrPublicForbidden, req.Namespace)
 	}
 
 	body, err := s.spool(req.Body, req.MaxBytes)
@@ -127,9 +149,9 @@ func (s *Service) Put(ctx context.Context, req PutRequest) (PutResult, error) {
 		return PutResult{}, err
 	}
 
-	visibility := catalog.VisibilityPublic
-	if req.Private {
-		visibility = catalog.VisibilityPrivate
+	visibility := catalog.VisibilityPrivate
+	if req.Public {
+		visibility = catalog.VisibilityPublic
 	}
 
 	// Already known? Then the bytes are already stored under this exact name.

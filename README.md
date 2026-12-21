@@ -38,7 +38,9 @@ resolution as a byte-for-byte copy without those segments, a video as its own
 encodes, and the file exactly as uploaded needs a credential and a URL that
 expires. Anything that is its own deliverable, like a model, is unchanged.
 
-The service does not serve bytes. It answers with a URL -- public for public
+The service does not serve bytes. Uploads are private by default, and public
+uploads require both `&visibility=public` and a namespace allowlisted in
+`ASSET_PUBLIC_NAMESPACES`. It answers with a URL -- public for public
 assets, signed and expiring for private ones -- and the reader fetches from
 storage directly, so one download is one transfer out of storage rather than
 two.

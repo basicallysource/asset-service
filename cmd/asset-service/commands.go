@@ -99,12 +99,16 @@ func uploadCommand(args []string) error {
 	flags := flag.NewFlagSet("upload", flag.ContinueOnError)
 	namespace := flags.String("namespace", "", "namespace to upload into (defaults to your own)")
 	name := flags.String("name", "", "filename to record (defaults to the file's own)")
-	private := flags.Bool("private", false, "store it privately, reachable only through a signed URL")
+	public := flags.Bool("public", false, "store it publicly (only in namespaces the deployment allows)")
+	private := flags.Bool("private", false, "store it privately (the default)")
 	quiet := flags.Bool("quiet", false, "print only the URL")
 	derived := flags.Bool("derive", false, "make the smaller copies here and upload them too")
 	preset := flags.String("preset", video.DefaultPreset, "with --derive: libx264 speed against size")
 	if err := flags.Parse(args); err != nil {
 		return err
+	}
+	if *public && *private {
+		return errors.New("upload: --public and --private cannot both be set")
 	}
 	if flags.NArg() != 1 {
 		return errors.New("upload: expected one file, e.g. asset-service upload diagram.png")
@@ -137,7 +141,9 @@ func uploadCommand(args []string) error {
 	}
 
 	query := "?namespace=" + urlValue(*namespace) + "&filename=" + urlValue(filename)
-	if *private {
+	if *public {
+		query += "&visibility=public"
+	} else if *private {
 		query += "&visibility=private"
 	}
 

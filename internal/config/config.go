@@ -33,6 +33,9 @@ type Config struct {
 	// PublicBaseURL is where readers fetch public objects -- a CDN or other
 	// edge in front of the same bucket.
 	PublicBaseURL string
+	// PublicNamespaces are the namespaces allowed to hold public objects.
+	// Empty means no upload may be public, which is the only safe default.
+	PublicNamespaces []string
 
 	// Renditions controls whether derived forms are produced at all, and what
 	// they look like when they are.
@@ -98,6 +101,7 @@ func Load() (Config, error) {
 		S3SecretKey:   required("S3_SECRET_KEY", &problems),
 	}
 
+	cfg.PublicNamespaces = namespaces("PUBLIC_NAMESPACES", &problems)
 	cfg.MaxUploadBytes = bytesValue("MAX_UPLOAD_BYTES", 256<<20, &problems)
 	cfg.UploadTimeout = duration("UPLOAD_TIMEOUT", 30*time.Minute, &problems)
 	cfg.SignedURLTTL = duration("SIGNED_URL_TTL", 15*time.Minute, &problems)
@@ -213,6 +217,43 @@ func list(name string) []string {
 		}
 	}
 	return out
+}
+
+// namespaces parses a comma-separated list of explicit namespace names.
+// Wildcards and malformed names are refused at startup rather than silently
+// widening or narrowing who may publish.
+func namespaces(name string, problems *[]string) []string {
+	seen := map[string]bool{}
+	var out []string
+	for _, field := range list(name) {
+		if !validNamespaceName(field) {
+			*problems = append(*problems, fmt.Sprintf("%s%s contains invalid namespace %q (must be lowercase letters, digits and dashes)", prefix, name, field))
+			return nil
+		}
+		if !seen[field] {
+			seen[field] = true
+			out = append(out, field)
+		}
+	}
+	return out
+}
+
+func validNamespaceName(s string) bool {
+	if len(s) == 0 || len(s) > 64 {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		isAlphaNum := (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')
+		if isAlphaNum {
+			continue
+		}
+		if c == '-' && i > 0 && i < len(s)-1 {
+			continue
+		}
+		return false
+	}
+	return true
 }
 
 func number(name string, fallback, low, high int, problems *[]string) int {

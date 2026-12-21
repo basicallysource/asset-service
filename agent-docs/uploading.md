@@ -61,8 +61,9 @@ The body is the raw file: no multipart form, no base64. Two parameters matter:
 `filename` (kept, and used for the readable half of the key). Set
 `Content-Type` correctly; it is what the file will be served as.
 
-Add `&visibility=private` for something that should only be reachable through
-a signed, expiring URL.
+Uploads are private by default (reachable only with a read credential over a
+signed, expiring URL). Add `&visibility=public` (or `--public` with the CLI)
+when uploading to a namespace the deployment allows to be public.
 
 You get back a manifest:
 
@@ -158,7 +159,7 @@ more:
 | `413` | The file is larger than your account may upload. |
 | `415` | That content type is not allowed for your account. Self-served accounts upload images. |
 | `429` | Too many uploads, or too many bytes today. `Retry-After` says how long. |
-| `403` | That namespace is not yours to write to. |
+| `403` | That namespace is not yours to write to, or does not allow `visibility=public`. |
 | `401` | The token is wrong, revoked, or expired. Sign in again. |
 | `409` | Two different files hashed to the same short name. Rename one and re-upload. |
 

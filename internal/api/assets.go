@@ -113,7 +113,7 @@ func (s *Server) uploadRequest(w http.ResponseWriter, r *http.Request, size int6
 
 	visibility := query.Get("visibility")
 	if visibility == "" {
-		visibility = catalog.VisibilityPublic
+		visibility = catalog.VisibilityPrivate
 	}
 	if visibility != catalog.VisibilityPublic && visibility != catalog.VisibilityPrivate {
 		httpx.Error(w, http.StatusBadRequest, httpx.CodeBadRequest, "visibility must be public or private")
@@ -122,6 +122,12 @@ func (s *Server) uploadRequest(w http.ResponseWriter, r *http.Request, size int6
 
 	if !principal.Can(auth.ActionWrite, namespace) {
 		httpx.Error(w, http.StatusForbidden, httpx.CodeForbidden, "no write access to namespace "+namespace)
+		return assets.PutRequest{}, false
+	}
+
+	if visibility == catalog.VisibilityPublic && !s.Assets.AllowsPublic(namespace) {
+		httpx.Error(w, http.StatusForbidden, httpx.CodeForbidden,
+			"namespace "+namespace+" does not allow public uploads")
 		return assets.PutRequest{}, false
 	}
 
@@ -134,7 +140,7 @@ func (s *Server) uploadRequest(w http.ResponseWriter, r *http.Request, size int6
 		Namespace:   namespace,
 		Filename:    query.Get("filename"),
 		ContentType: r.Header.Get("Content-Type"),
-		Private:     visibility == catalog.VisibilityPrivate,
+		Public:      visibility == catalog.VisibilityPublic,
 		By:          principal.Name,
 		AccountID:   principal.Account,
 		MaxBytes:    limits.MaxFileBytes,
@@ -416,6 +422,8 @@ func (s *Server) writeAssetError(w http.ResponseWriter, r *http.Request, err err
 		httpx.Error(w, http.StatusRequestEntityTooLarge, httpx.CodeTooLarge, err.Error())
 	case errors.Is(err, assets.ErrDigestCollision):
 		httpx.Error(w, http.StatusConflict, httpx.CodeConflict, err.Error())
+	case errors.Is(err, assets.ErrPublicForbidden):
+		httpx.Error(w, http.StatusForbidden, httpx.CodeForbidden, err.Error())
 	case errors.Is(err, errBlocked):
 		httpx.Error(w, http.StatusForbidden, httpx.CodeForbidden, err.Error())
 	case errors.Is(err, errTooManyTokens):

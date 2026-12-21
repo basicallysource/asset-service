@@ -1,14 +1,17 @@
 # The Worker that serves assets from the same hostname as the API.
 #
-# Set the route to your asset hostname and ASSET_ORIGIN to the CDN in front of
-# your bucket, then point the service's ASSET_PUBLIC_BASE_URL at the same
+# Set the route to your asset hostname, ASSET_ORIGIN to the bucket's direct
+# origin (not a second CDN layer in front of it, so ACL changes take effect
+# immediately), and PUBLIC_NAMESPACES to the explicit allowlist of public
+# namespaces. Then point the service's ASSET_PUBLIC_BASE_URL at the same
 # hostname. See worker.js for what it does and why.
 name = "asset-delivery"
 main = "worker.js"
 compatibility_date = "2026-08-21"
 
 [vars]
-ASSET_ORIGIN = "https://basically-asset-service.nyc3.cdn.digitaloceanspaces.com"
+ASSET_ORIGIN = "https://basically-asset-service.nyc3.digitaloceanspaces.com"
+PUBLIC_NAMESPACES = "web,docs-experiment,sorter-parts,sorter-docs,spool-releases,records,sorter-harness,design,pigeon-releases,sorter-desktop-releases,sorter-ui,status,cad,cad-snap-retainers"
 
 [[routes]]
 pattern = "assets.basically.website/*"

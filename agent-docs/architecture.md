@@ -103,6 +103,17 @@ a sniff that answers "something generic".
 The whole point of those limits is to make an open door safe: they are set
 where ordinary work never meets them and abuse meets them immediately.
 
+**Uploads are private by default, and public uploads require an explicit namespace allowlist.**
+Omitting `visibility` on `POST /v1/assets` or `POST /v1/uploads` stores a
+`private` object, so a caller that forgets to ask for privacy can never
+accidentally publish an internal file. Asking for `visibility=public` is
+permitted only in namespaces explicitly listed in `ASSET_PUBLIC_NAMESPACES`
+(empty by default, which forbids public uploads everywhere) and is refused with
+`403` everywhere else -- enforced in both the API and `assets.Service.Put`.
+At the edge, `deploy/cloudflare/worker.js` mirrors this with `PUBLIC_NAMESPACES`,
+refusing (`403`, `Cache-Control: no-store`, `X-Robots-Tag: noindex`) any asset
+GET outside the allowlist without touching storage.
+
 **Anonymous requests are legitimate.** Public assets are readable without a
 credential; a request that *presents* a credential that does not work is
 rejected at the edge. Whether a private asset exists is itself private, so an

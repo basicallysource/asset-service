@@ -26,11 +26,12 @@ func newService(t *testing.T) (*Service, *objstore.Memory) {
 
 	store := objstore.NewMemory()
 	return &Service{
-		Store:        store,
-		Catalog:      db,
-		MaxBytes:     1 << 20,
-		SpoolDir:     t.TempDir(),
-		SignedURLTTL: time.Minute,
+		Store:            store,
+		Catalog:          db,
+		MaxBytes:         1 << 20,
+		SpoolDir:         t.TempDir(),
+		SignedURLTTL:     time.Minute,
+		PublicNamespaces: []string{"docs"},
 	}, store
 }
 
@@ -59,7 +60,7 @@ func TestPutNamesBytesAfterThemselves(t *testing.T) {
 	if want := "docs/note-2cf24dba5fb0.txt"; result.Asset.Key != want {
 		t.Errorf("key = %q, want %q", result.Asset.Key, want)
 	}
-	if result.Asset.Size != 5 || result.Asset.Visibility != catalog.VisibilityPublic {
+	if result.Asset.Size != 5 || result.Asset.Visibility != catalog.VisibilityPrivate {
 		t.Errorf("asset = %+v", result.Asset)
 	}
 
@@ -260,7 +261,7 @@ func TestPrivateAssetsGetAnExpiringURL(t *testing.T) {
 	service, _ := newService(t)
 
 	result, err := service.Put(context.Background(), PutRequest{
-		Namespace: "docs", Filename: "secret.txt", Private: true, By: "test",
+		Namespace: "docs", Filename: "secret.txt", By: "test",
 		Body: strings.NewReader("classified"),
 	})
 	if err != nil {
@@ -279,6 +280,64 @@ func TestPrivateAssetsGetAnExpiringURL(t *testing.T) {
 	}
 }
 
+func TestPutDefaultsPrivateAndEnforcesPublicAllowlist(t *testing.T) {
+	service, store := newService(t)
+	ctx := context.Background()
+
+	// Even in an allowlisted namespace, omitting Public stores private.
+	priv, err := service.Put(ctx, PutRequest{
+		Namespace: "docs", Filename: "default.txt", By: "test",
+		Body: strings.NewReader("internal"),
+	})
+	if err != nil {
+		t.Fatalf("default Put: %v", err)
+	}
+	if priv.Asset.Visibility != catalog.VisibilityPrivate {
+		t.Errorf("default visibility = %q, want private", priv.Asset.Visibility)
+	}
+	if public, exists := store.Public(priv.Asset.Key); !exists || public {
+		t.Errorf("default stored public=%v (exists=%v), want private", public, exists)
+	}
+
+	// Requesting public outside the allowlist is refused before storing.
+	_, err = service.Put(ctx, PutRequest{
+		Namespace: "internal", Filename: "report.pdf", Public: true, By: "test",
+		Body: strings.NewReader("secret report"),
+	})
+	if !errors.Is(err, ErrPublicForbidden) {
+		t.Fatalf("public in non-allowlisted namespace: err = %v, want ErrPublicForbidden", err)
+	}
+	if store.Len() != 1 {
+		t.Errorf("refused public upload still wrote to store (len=%d)", store.Len())
+	}
+
+	// An empty allowlist refuses public uploads everywhere.
+	service.PublicNamespaces = nil
+	_, err = service.Put(ctx, PutRequest{
+		Namespace: "docs", Filename: "pub.txt", Public: true, By: "test",
+		Body: strings.NewReader("hello"),
+	})
+	if !errors.Is(err, ErrPublicForbidden) {
+		t.Fatalf("public with empty allowlist: err = %v, want ErrPublicForbidden", err)
+	}
+
+	// Requesting public in an allowlisted namespace succeeds.
+	service.PublicNamespaces = []string{"docs"}
+	pub, err := service.Put(ctx, PutRequest{
+		Namespace: "docs", Filename: "pub.txt", Public: true, By: "test",
+		Body: strings.NewReader("hello"),
+	})
+	if err != nil {
+		t.Fatalf("allowlisted public Put: %v", err)
+	}
+	if pub.Asset.Visibility != catalog.VisibilityPublic {
+		t.Errorf("visibility = %q, want public", pub.Asset.Visibility)
+	}
+	if public, exists := store.Public(pub.Asset.Key); !exists || !public {
+		t.Errorf("allowlisted public stored public=%v (exists=%v), want public", public, exists)
+	}
+}
+
 func TestACameraOriginalIsStoredWhereStorageWillNotServeIt(t *testing.T) {
 	service, store := newService(t)
 
@@ -286,7 +345,7 @@ func TestACameraOriginalIsStoredWhereStorageWillNotServeIt(t *testing.T) {
 	// withheld original has to be stopped -- not in the URL this service
 	// prints for it.
 	photo, err := service.Put(context.Background(), PutRequest{
-		Namespace: "docs", Filename: "photo.jpg", ContentType: "image/jpeg",
+		Namespace: "docs", Filename: "photo.jpg", ContentType: "image/jpeg", Public: true,
 		By: "test", Body: strings.NewReader("\xff\xd8\xffpretend this came off a phone"),
 	})
 	if err != nil {
@@ -300,7 +359,13 @@ func TestACameraOriginalIsStoredWhereStorageWillNotServeIt(t *testing.T) {
 	}
 
 	// Everything that is its own deliverable is stored and served as before.
-	notes := put(t, service, "docs", "notes.txt", "nothing a camera wrote")
+	notes, err := service.Put(context.Background(), PutRequest{
+		Namespace: "docs", Filename: "notes.txt", ContentType: "text/plain", Public: true,
+		By: "test", Body: strings.NewReader("nothing a camera wrote"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
 	if public, exists := store.Public(notes.Asset.Key); !exists || !public {
 		t.Errorf("a text file is stored public=%v, want public", public)
 	}
@@ -313,7 +378,7 @@ func TestWhatIsPublishedIsTheFullCopyRatherThanARung(t *testing.T) {
 	service, _ := newService(t)
 
 	photo, err := service.Put(context.Background(), PutRequest{
-		Namespace: "docs", Filename: "photo.jpg", ContentType: "image/jpeg",
+		Namespace: "docs", Filename: "photo.jpg", ContentType: "image/jpeg", Public: true,
 		By: "test", Body: strings.NewReader("\xff\xd8\xffpretend this came off a phone"),
 	})
 	if err != nil {
@@ -347,7 +412,7 @@ func TestAVideoIsPublishedAsAVideoAndNotAsItsPoster(t *testing.T) {
 	service, _ := newService(t)
 
 	clip, err := service.Put(context.Background(), PutRequest{
-		Namespace: "docs", Filename: "clip.mov", ContentType: "video/quicktime",
+		Namespace: "docs", Filename: "clip.mov", ContentType: "video/quicktime", Public: true,
 		By: "test", Body: strings.NewReader("pretend this came off a phone too"),
 	})
 	if err != nil {

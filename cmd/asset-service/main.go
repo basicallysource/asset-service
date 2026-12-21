@@ -91,7 +91,8 @@ Usage:
   asset-service upload <file> [flags]        store a file, print its URL
       --namespace <ns>   where to put it (defaults to your own namespace)
       --name <filename>  filename to record (defaults to the file's own)
-      --private          reachable only through a signed URL
+      --public           store it publicly (only in allowlisted namespaces)
+      --private          store it privately (the default)
       --derive           make the smaller copies here and upload them too
       --quiet            print only the URL
 
@@ -179,12 +180,13 @@ func serve() error {
 	}
 
 	service := &assets.Service{
-		Store:        store,
-		Catalog:      db,
-		MaxBytes:     cfg.MaxUploadBytes,
-		SpoolDir:     cfg.SpoolDir,
-		SignedURLTTL: cfg.SignedURLTTL,
-		Logger:       logger,
+		Store:            store,
+		Catalog:          db,
+		MaxBytes:         cfg.MaxUploadBytes,
+		SpoolDir:         cfg.SpoolDir,
+		SignedURLTTL:     cfg.SignedURLTTL,
+		PublicNamespaces: cfg.PublicNamespaces,
+		Logger:           logger,
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
@@ -250,6 +252,7 @@ func serve() error {
 		"addr", cfg.Addr,
 		"bucket", cfg.S3Bucket,
 		"public_base_url", cfg.PublicBaseURL,
+		"public_namespaces", len(cfg.PublicNamespaces),
 		"max_upload_bytes", cfg.MaxUploadBytes,
 		"renditions", cfg.Renditions,
 		"sign_in", cfg.GitHubClientID != "",

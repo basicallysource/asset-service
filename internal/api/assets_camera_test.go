@@ -12,7 +12,7 @@ import (
 func TestACameraOriginalIsNotWhatGetsPublished(t *testing.T) {
 	h := newHarness(t)
 
-	created := h.upload(t, h.writer, "/v1/assets?namespace=docs&filename=photo.png", "image/png", testPNG(t))
+	created := h.upload(t, h.writer, "/v1/assets?namespace=docs&filename=photo.png&visibility=public", "image/png", testPNG(t))
 	if created.Code != http.StatusCreated {
 		t.Fatalf("upload: %d %s", created.Code, created.Body)
 	}
@@ -100,7 +100,7 @@ func TestAnAssetThatIsItsOwnDeliverableIsUnchanged(t *testing.T) {
 
 	// A model, a text file, an archive: nothing a camera wrote, and the bytes
 	// as uploaded are what a reader wants.
-	created := h.upload(t, h.writer, "/v1/assets?namespace=docs&filename=notes.txt", "text/plain", "nothing to hide")
+	created := h.upload(t, h.writer, "/v1/assets?namespace=docs&filename=notes.txt&visibility=public", "text/plain", "nothing to hide")
 	if created.Code != http.StatusCreated {
 		t.Fatalf("upload: %d %s", created.Code, created.Body)
 	}
